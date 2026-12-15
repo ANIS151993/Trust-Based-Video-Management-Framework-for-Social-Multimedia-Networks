@@ -149,6 +149,7 @@ Or run it with zero setup: **[Open `Trust_Based_Lab.ipynb` in Colab](lab/Trust_B
 ```
 .
 ├── paper/          IEEE-format LaTeX source, figures, compiled PDF
+│   └── camera-ready/   Final accepted version (LaTeX + figures + PDF + response to reviewers)
 ├── lab/            Reproducible ML + trust-simulation pipeline (see lab/README.md)
 ├── docs/           Source for the GitHub Pages website
 └── README.md
@@ -156,10 +157,13 @@ Or run it with zero setup: **[Open `Trust_Based_Lab.ipynb` in Colab](lab/Trust_B
 
 ## 📄 Paper
 
-**"Trust-Based Video Management Framework for Social Multimedia Networks"**
-Md Anisur Rahman Chowdhury¹, Samuel Tweneboah-Koduah² — IEEE conference format.
+**"Trust-Based Video Management Framework for Multimedia Social Networks"** (accepted, camera-ready)
+Samuel Tweneboah-Koduah¹\*, Md Anisur Rahman Chowdhury², Ramjee Prasad³ — IEEE conference format.
 
-- 📖 [LaTeX source](paper/main.tex) · 📕 [Compiled PDF](paper/main.pdf) — both browsable in this repository
+- ⬇️ **[Camera-ready LaTeX project (.zip)](https://anis151993.github.io/Trust-Based-Video-Management-Framework-for-Social-Multimedia-Networks/assets/papers/Trust-Based-VMF-Camera-Ready-LaTeX.zip)** — main.tex, IEEEtran.cls, figures, compiled PDF, response to reviewers
+- 📖 [Camera-ready source](paper/camera-ready/main.tex) · 📕 [Camera-ready PDF](paper/camera-ready/main.pdf)
+- 🧪 Experiments added for the camera-ready: [`lab/camera_ready/`](lab/camera_ready/) (trust-weight sensitivity, segment-integrity tamper tests, ResNet50 normalization/BN ablations)
+- 🗂️ Earlier review-stage draft: [LaTeX](paper/main.tex) · [PDF](paper/main.pdf)
 - 🔐 [Secure download gate](https://anis151993.github.io/Trust-Based-Video-Management-Framework-for-Social-Multimedia-Networks/#paper) —
   password-protected ZIP archives (compiled PDF, and the complete LaTeX project with all figures) for readers
   who want a self-contained, offline copy. See [`SECURITY.md`](SECURITY.md) for the document access policy.
@@ -194,8 +198,8 @@ Md Anisur Rahman Chowdhury¹, Samuel Tweneboah-Koduah² — IEEE conference form
 
 ```bibtex
 @inproceedings{chowdhury2026trustbased,
-  title     = {Trust-Based Video Management Framework for Social Multimedia Networks},
-  author    = {Chowdhury, Md Anisur Rahman and Tweneboah-Koduah, Samuel},
+  title     = {Trust-Based Video Management Framework for Multimedia Social Networks},
+  author    = {Tweneboah-Koduah, Samuel and Chowdhury, Md Anisur Rahman and Prasad, Ramjee},
   booktitle = {IEEE Conference Proceedings},
   year      = {2026}
 }

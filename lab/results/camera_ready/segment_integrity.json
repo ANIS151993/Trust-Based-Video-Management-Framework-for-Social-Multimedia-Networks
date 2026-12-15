@@ -1,0 +1,51 @@
+{
+  "n_uploads": 10000,
+  "scenarios": {
+    "none (control)": {
+      "rejected": 0,
+      "total": 1250,
+      "detection_pct": 0.0
+    },
+    "single bit flip in one segment": {
+      "rejected": 1250,
+      "total": 1250,
+      "detection_pct": 100.0
+    },
+    "segment replaced by segment of another video": {
+      "rejected": 1250,
+      "total": 1250,
+      "detection_pct": 100.0
+    },
+    "two segments swapped": {
+      "rejected": 1250,
+      "total": 1250,
+      "detection_pct": 100.0
+    },
+    "segment dropped": {
+      "rejected": 1250,
+      "total": 1250,
+      "detection_pct": 100.0
+    },
+    "segment inserted": {
+      "rejected": 1250,
+      "total": 1250,
+      "detection_pct": 100.0
+    },
+    "manifest hash edited to match tampered segment (no key)": {
+      "rejected": 1250,
+      "total": 1250,
+      "detection_pct": 100.0
+    },
+    "unregistered re-encode of whole rendition": {
+      "rejected": 1250,
+      "total": 1250,
+      "detection_pct": 100.0
+    }
+  },
+  "log_rewrite": {
+    "trials": 200,
+    "detected": 200
+  },
+  "verify_ms_per_1p5MB_segment": 7.28,
+  "cpu": "4-core laptop CPU, single thread, Python hashlib"
+}

@@ -73,3 +73,28 @@ Point `models/train.py`'s `stratified_split()` at your own `data_dir`
 containing `<class_name>/*.png` (or `.jpg`) subfolders matching
 `config.CLASSES`, and the rest of the pipeline (training, evaluation, trust
 simulation, charts) works unchanged.
+
+## Camera-ready experiments (`camera_ready/`)
+
+Added to answer the reviewers of the accepted paper. Every number they produce is reported in
+Section IV of the camera-ready paper (`paper/camera-ready/main.tex`) and saved under
+`results/camera_ready/`.
+
+| Script | Reviewer point | What it does | Runtime (4-core CPU) |
+|---|---|---|---|
+| `trust_sensitivity.py` | #4, #5 | Applies the joint trust × classifier decision table to 10,000 simulated uploads, then perturbs the weights (one at a time and 1,000 random joint draws, with and without renormalization) and counts decision flips | ~5 s |
+| `segment_integrity.py` | #7 | Per-segment SHA-256 bound to video/rendition/index, HMAC-authenticated manifest, hash-chained log; injects 7 tampering attacks plus a control over 10,000 uploads and times a 1.5 MB segment check | ~50 s |
+| `preprocess_ablation.py` | #3 | VGG16 vs ResNet50 under identical settings, varying only input normalization ([0,1] vs ImageNet mean/std), 3 seeds | ~45 min |
+| `bn_ablation.py` | #3 | Frozen ResNet50 with BatchNorm in inference mode vs. batch-statistics-in-training / stored-statistics-at-test, 3 seeds | ~20 min |
+
+```bash
+cd lab
+python camera_ready/trust_sensitivity.py
+python camera_ready/segment_integrity.py
+python camera_ready/preprocess_ablation.py   # optional seeds: 42 7 123
+python camera_ready/bn_ablation.py
+```
+
+The ablations run on the synthetic silhouette data, so their absolute accuracies are not
+comparable with the paper's weapon-image results; they only test *why* a frozen ResNet50 can
+collapse to near-chance accuracy while VGG16 does not.

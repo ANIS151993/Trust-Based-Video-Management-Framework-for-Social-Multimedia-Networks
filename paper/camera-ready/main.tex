@@ -1,0 +1,547 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% Camera-ready version. Revised in response to the comments of Reviewer C.
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{balance}
+
+% Light-weight algorithm float (no external algorithm package required)
+\floatstyle{ruled}
+\newfloat{algofloat}{t}{loa}
+\floatname{algofloat}{Algorithm}
+
+\begin{document}
+
+\title{Trust-Based Video Management Framework for Multimedia Social Networks}
+
+\author{
+\centering
+\begin{tabular}{c}
+\textbf{Samuel Tweneboah-Koduah\textsuperscript{1*}, Md Anisur Rahman Chowdhury\textsuperscript{2}, Ramjee Prasad\textsuperscript{3}}\\
+\textit{College of Business and Enterprise, Campbellsville University, KY, USA\textsuperscript{1}} \\
+\textit{Dept. of Computer and Information Science, Gannon University, Erie, PA, USA\textsuperscript{2}} \\
+\textit{CTIF GLOBAL CAPSULE, Skagen, Denmark\textsuperscript{3}} \\
+\end{tabular}
+}
+
+\maketitle
+
+\begin{abstract}
+Social Multimedia Networks (SMNs) have made video sharing easy, but they have also made it easy to spread violent, misleading, or altered videos before anyone checks them. Most trust models used today react after a video has already been distributed. This paper describes a Trust-Based Video Management Framework that evaluates the uploader and the video together at upload time. A multi-factor trust score, computed from a user's history, content quality, community feedback, consistency, and violations, is combined with a CNN weapon classifier (VGG16 or ResNet50, transfer learning, five classes: AK-47, gun, knife, sickle, sword). A decision table maps every combination of trust tier and classifier outcome to publish, review, or reject, and the result is fed back into the trust score. A segment-level SHA-256 manifest protects the integrity of delivered video. On a held-out split of 750 images, VGG16 classified every image correctly, while ResNet50 trained under the same configuration reached 24\%. Controlled ablations show that neither input normalization nor a batch-normalization mismatch is enough to cause such a collapse, so we treat the ResNet50 figure as the outcome of one failed configuration rather than as evidence against the architecture. The 100\% figure has not yet been confirmed on an independent dataset. In simulation, the framework reduced manual review effort by 60\%, kept decisions stable under $\pm$20\% changes of the relative trust weights, and detected all injected tampering at the segment level. We state clearly which parts were implemented, which were simulated, and which remain design proposals.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Social multimedia networks, trust model, weapon classification, content moderation, VGG16, ResNet50, video integrity, transfer learning
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+\subsection{Background and Motivation}
+
+Platforms such as YouTube, Instagram, Facebook, and TikTok have changed how people communicate. Video is now the main format for entertainment, teaching, news, and everyday conversation on these Social Multimedia Networks (SMNs) \cite{tian2010social}. The same openness that lets anyone publish also lets unverified, violent, or manipulated videos spread, which raises questions of authenticity, trust, and security \cite{yang2012advance}.
+
+A harmful video can reach a large audience within minutes. Moderation on most platforms still follows a report-then-review cycle: users flag a video, a moderator looks at it, and action is taken afterward. This cycle is slow, hard to scale, and uneven in how rules are applied, and it depends on a large human workforce.
+
+\subsection{Problem Statement}
+
+Trust and reputation systems in current SMNs share five weaknesses:
+\textbf{1) Reactive:} harmful content is handled after users have already seen it.
+\textbf{2) Disconnected:} trust evaluation and content delivery run as separate processes.
+\textbf{3) Weak content analysis:} few pipelines inspect video frames for violent objects at upload time.
+\textbf{4) Costly:} manual moderation does not scale to billions of uploads.
+\textbf{5) Eroding confidence:} repeated exposure to harmful content lowers user confidence in the platform.
+
+\subsection{Research Objectives}
+
+We set out to: (1) compute a dynamic trust score for each user from behavior, content quality, feedback, consistency, and violations; (2) detect weapons (AK-47, gun, knife, sickle, sword) in uploaded video frames using VGG16 and ResNet50 with transfer learning; (3) combine both signals in an explicit decision rule that publishes, holds for review, or rejects an upload; (4) protect delivered video with segment-level hashing and a tamper-evident log; (5) involve trusted users in moderation through weighted voting and incentives; and (6) reduce manual workload without lowering moderation quality.
+
+\subsection{Contributions}
+
+\textbf{1) Joint trust and content architecture:} a modular design in which the trust engine, the weapon classifier, and the delivery layer exchange information, so that each moderation decision considers both who uploaded the video and what it contains.
+
+\textbf{2) Weapon classification in the upload path:} a transfer-learning classifier placed directly in the ingest pipeline, with a controlled comparison of VGG16 and ResNet50 and an analysis of why the two behave so differently.
+
+\textbf{3) Formal trust and decision model:} a bounded multi-factor trust score with defined components and update rules, a decision table and algorithm that cover every trust/classifier combination, and a sensitivity analysis of the weights.
+
+\textbf{4) Segment-level integrity layer:} per-segment SHA-256 hashes bound to video ID, rendition, and index, an authenticated manifest, and a hash-chained log, evaluated against seven tampering scenarios.
+
+\textbf{5) Clear scope:} an explicit separation of what was implemented, what was simulated, and what is proposed (Table~\ref{tab:scope}). Community moderation tools are part of the design but were not evaluated here.
+
+\subsection{Paper Organization}
+
+Section II reviews related work. Section III presents the framework, the trust model, the classifier, the decision procedure, and the integrity layer. Section IV reports the experiments. Section V discusses findings and limitations, and Section VI concludes.
+
+\section{The State-of-the-Art}
+
+\subsection{Video-on-Demand Architectures}
+
+Delivery architecture determines how well an SMN scales. Gao et al. \cite{gao2016popularity} arranged videos in a binary tree ordered by popularity for centralized peer-to-peer VoD and showed shorter discovery delays and better resource use than a flat organization, especially with many concurrent users. Social VoD \cite{social2015vod} grouped peers into hierarchical overlays according to social ties and shared interests, so that popular content is cached close to the users most likely to watch it. Taleb et al. \cite{taleb2003neighbors} let neighboring nodes buffer parts of a multicast stream, which reduced the load on the central server and improved service under heavy demand.
+
+\subsection{Trust Models in Social Networks}
+
+Trust computation is a common tool against misinformation and malicious content. Yang et al. \cite{yang2012advance} surveyed trust models and argued for dynamic models that follow changes in user behavior instead of fixed reputation values. DuBois et al. \cite{dubois2011predicting} predicted both trust and distrust links from network structure, and Jia et al. \cite{jia2012trust} weighted reputation by the distribution of peer opinions. Hall and McQuay \cite{hall2011fundamental, hall2012trustworthiness} outlined the features a unified trust model for distributed systems should have.
+
+Noh et al. \cite{noh2015toward} built recommender systems that resist fake content and reported more reliable recommendations. Liang et al. \cite{liang2014enabling} proposed bTSE and its Sybil-resistant variant SrTSE for service evaluation in mobile social networks. Their focus was service reviews, but the same ideas help protect a moderation system from coordinated false reports or inflated scores. Rahman and Adnan \cite{rahman2016dynamic} adjusted trust weights according to recent behavior, which matters for video sources whose reliability changes over time. Zhao et al. \cite{zhao2016user} showed that users' rating behavior carries useful signal, which supports our use of community feedback as a trust component.
+
+\subsection{Content Customization and Delivery}
+
+Taleb \cite{taleb2014system} described multimedia channels assembled to match each user's preferences, with automatic scheduling of playback. Although designed for engagement, such channels are a natural place to apply trust-aware filtering.
+
+\subsection{Deep Learning for Weapon and Violence Detection}
+
+CNNs such as VGG16 \cite{simonyan2015vgg} and ResNet50 \cite{he2016resnet} extract strong visual features, and detection of objects in images and video is well studied \cite{jablonski2018dynamic, cao2012effective, lu2018adaptive}. Transfer learning from ImageNet allows these networks to be adapted to small, domain-specific datasets. Bhatti et al. \cite{bhatti2021weapon} used transfer learning to detect weapons in CCTV video and reported over 90\% accuracy, showing that fine-tuned CNNs work with modest training sets.
+
+Weapon detectors are usually deployed on their own, without any link to trust or content management. Our framework places the classifier inside a trust-aware pipeline, so that a detection influences both the immediate moderation decision and the uploader's long-term score.
+
+\subsection{Gap Analysis}
+
+\textbf{1) Lifecycle integrity:} existing work treats delivery or trust, but rarely protects a video from upload to playback \cite{hall2012trustworthiness}.
+\textbf{2) Trust and delivery are separate:} delivery policies seldom use trust scores.
+\textbf{3) Delay:} many trust and evaluation systems work offline, too slowly for content that spreads in minutes.
+\textbf{4) Unused technologies:} provenance ledgers, federated learning, edge processing, and forensic models are rarely combined in SMN security designs \cite{taleb2016coping}.
+\textbf{5) Limited user role:} users have few ways to take part in verification or to appeal.
+This work addresses the first three gaps directly and treats the last two as design directions.
+
+\section{Proposed Framework}
+
+\subsection{System Architecture Overview}
+
+The framework has three modules that share information to reach a moderation decision (Fig.~\ref{fig:architecture}).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=2.5in]{fig_architecture.png}
+\caption{System architecture showing the trust evaluation engine, the weapon classifier, and the secure delivery layer.}
+\label{fig:architecture}
+\end{figure}
+
+\textbf{Module 1, Trust Evaluation Engine,} keeps a score $T_u$ for each user $u$ from upload history, content quality, community ratings, violations, and behavioral consistency (Section~\ref{sec:trust}).
+
+\textbf{Module 2, Weapon Classification,} samples one frame per second from each upload, resizes it to 224$\times$224, and passes it through a fine-tuned CNN that outputs probabilities for AK-47, gun, knife, sickle, and sword. The video-level score $p_{\max}$ is the highest weapon probability over all sampled frames. A video is flagged when $p_{\max}\geq\tau$, with $\tau=0.7$.
+
+\textbf{Module 3, Secure Delivery Layer,} hashes every delivered segment, authenticates the list of hashes, and records it in an append-only log (Section~\ref{sec:integrity}).
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Scope of the Contribution: What Was Built and Tested}
+\label{tab:scope}
+\centering
+\footnotesize
+\begin{tabular}{p{3.6cm}p{4.0cm}}
+\toprule
+\textbf{Component} & \textbf{Status in this paper} \\
+\midrule
+VGG16/ResNet50 weapon classifier & Implemented; trained and tested on images (Sec.~IV-B--D) \\
+Trust score, decision table, updates & Implemented in simulation (Sec.~IV-E, IV-F) \\
+Segment hashing, signed manifest, hash-chained log & Implemented as a prototype; tested with injected tampering (Sec.~IV-G) \\
+Frame sampling and max pooling on real videos & Specified; video-level behavior simulated, not measured on real videos \\
+Invisible watermarking & Design proposal; not implemented \\
+Distributed (multi-node) log storage & Design proposal; prototype log is single-node \\
+ML anomaly detection on encodings & Design proposal; not implemented \\
+TLS transport and CDN replication & Standard components; assumed, not evaluated \\
+Community voting and incentives & Design proposal; not evaluated \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:scope} lists the status of every component. Only the classifier was trained and tested on real images. The trust and routing logic and the integrity layer were run in simulation or as a prototype, and the remaining mechanisms are part of the proposed architecture but were not evaluated.
+
+\subsection{Dynamic Trust Scoring}
+\label{sec:trust}
+
+The trust score of user $u$ is
+\begin{equation}
+T_u = \min\!\Big(100,\ \max\big(0,\ w_1 H + w_2 Q + w_3 F + w_4 C - w_5 V\big)\Big)
+\label{eq:trust}
+\end{equation}
+with $w_1=0.30$, $w_2=0.25$, $w_3=0.20$, $w_4=0.15$, $w_5=0.10$. Every component lies in $[0,100]$ and is computed as follows.
+
+\textbf{Historical reliability $H$.} After upload $k$ receives a final outcome $o_k$ ($o_k=100$ if the upload is confirmed acceptable, $o_k=0$ if confirmed as a violation), $H$ is updated as an exponential moving average, $H \leftarrow \lambda H + (1-\lambda)\,o_k$ with $\lambda=0.9$, so recent behavior counts more than old behavior.
+
+\textbf{Content quality $Q$.} For the current upload, $Q = \tfrac{100}{3}\big[(1-p_{\max}) + q_{\mathrm{tech}} + q_{\mathrm{meta}}\big]$, where $q_{\mathrm{tech}}\in[0,1]$ scores resolution and encoding, and $q_{\mathrm{meta}}\in[0,1]$ is the fraction of required metadata fields that are filled in.
+
+\textbf{Community feedback $F$.} $F$ is the mean of the ratings received on the user's content, rescaled to $[0,100]$, with each rating weighted by the rater's own trust score. Users with no ratings receive $F=50$.
+
+\textbf{Consistency $C$.} $C = 100\,(1 - s/50)$, where $s$ is the standard deviation of the last 20 outcomes $o_k$. Since $o_k\in[0,100]$, $s\leq 50$, so $C\in[0,100]$.
+
+\textbf{Violation penalty $V$.} Each confirmed violation adds 20 points to $V$, capped at 100. Only confirmed violations count, never a classifier flag on its own.
+
+\textbf{Range of the score.} Because the four positive weights add up to 0.90, the unclipped value lies in $[-10, 90]$. The clipping in (\ref{eq:trust}) keeps $T_u$ in $[0,100]$, and the highest score a user can reach is 90. We keep the 0--100 scale for readability. A user must therefore have a weighted average of 83.3 or more on the positive components, and no violations, to reach the high tier. A new account starts at $T_u=50$ (medium tier) until its first outcome is recorded.
+
+\textbf{Choice of weights.} The weights were set by the authors on design grounds: history was given the largest weight because it is the hardest component to fake, and violations a small weight because $V$ is large only for repeat offenders. The weights were not learned from data. Their influence is measured in Section~IV-E.
+
+\textbf{Trust tiers.} High: $T_u\geq 75$. Medium: $50\leq T_u<75$. Low: $T_u<50$.
+
+\textbf{Incentives.} High-trust users receive higher upload limits, visible badges, and priority support. This part of the design was not evaluated.
+
+\subsection{Weapon Classification Pipeline}
+
+Both networks use transfer learning from ImageNet weights \cite{simonyan2015vgg, he2016resnet}.
+
+\textbf{1) Preprocessing:} frames are resized to 224$\times$224, checked to be three-channel RGB, and scaled to $[0,1]$. Training uses random rotation ($\pm$15$^\circ$), horizontal flips, brightness change ($\pm$20\%), and zoom (0.9--1.1$\times$).
+
+\textbf{2) Architecture:} the convolutional base is loaded without its top layers (\texttt{include\_top=False}) and frozen. A new head is added: Flatten, Dense (128, ReLU), Dropout (0.5), and Dense (5, Softmax), as shown in Fig.~\ref{fig:model}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=3.0in]{fig_cnn_model.png}
+\caption{Classifier structure: a frozen, ImageNet-pretrained VGG16 base with a five-class classification head.}
+\label{fig:model}
+\end{figure}
+
+\textbf{3) Training:} Adam (learning rate 0.001), categorical cross-entropy, batch size 32, and 10 epochs. VGG16 and ResNet50 were trained with exactly the same data split, preprocessing, augmentation, head, optimizer, and number of epochs. Only the convolutional base was different.
+
+\textbf{4) Video-level score:} the classifier runs on every sampled frame, and the video takes the highest weapon probability $p_{\max}$. Max pooling is deliberately conservative: a single confident frame is enough to flag the video, which favors fewer missed weapons at the cost of more false alarms.
+
+\subsection{Joint Moderation Decision}
+
+Table~\ref{tab:decision} gives the action for each combination of trust tier and classifier result, and Algorithm~\ref{alg:moderation} states the full procedure, including how outcomes update the trust score.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.2}
+\caption{Joint Moderation Decision ($\tau=0.7$)}
+\label{tab:decision}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Trust tier} & \textbf{Not flagged} & \textbf{Flagged} ($p_{\max}\!\geq\!\tau$) \\
+\midrule
+High ($T_u\geq75$) & Publish & Hold, standard review \\
+Medium ($50\leq T_u<75$) & Expedited review & Hold, priority review \\
+Low ($T_u<50$) & Intensive review & Reject (appealable) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two cases need particular care. \emph{A high-trust user uploading a flagged video} is not published automatically. The video is held and reviewed, because a weapon may be legitimate (news, film, history) or the account may have been compromised. Trust only decides how quickly the review happens. \emph{A low-trust user uploading an unflagged video} is not rejected. It goes to intensive review, since the classifier found nothing and the risk comes only from the account's history. In other words, trust changes the priority and depth of review, but it never overrides a weapon flag, and a flag never leads to publication without a human decision.
+
+\begin{algofloat}[!t]
+\caption{Moderation and trust update for one upload}
+\label{alg:moderation}
+\footnotesize
+\begin{tabbing}
+\hspace{1.2em}\=\hspace{1.2em}\=\hspace{1.2em}\=\kill
+\textbf{Input:} user $u$ with $(H,F,C,V)$, video $x$, threshold $\tau$\\
+1: \> sample frames $\{f_t\}$ of $x$ at 1~fps; $p_{\max}\leftarrow\max_t \max_{c} P(c\,|\,f_t)$\\
+2: \> compute $Q$; compute $T_u$ with Eq.~(\ref{eq:trust})\\
+3: \> $a \leftarrow$ action from Table~\ref{tab:decision} given tier$(T_u)$ and $[p_{\max}\geq\tau]$\\
+4: \> \textbf{if} $a=$ Publish \textbf{then} release $x$; $o\leftarrow$ pending\\
+5: \> \textbf{else if} $a=$ Reject \textbf{then} block $x$; $o\leftarrow 0$ unless appeal succeeds\\
+6: \> \textbf{else} queue $x$; $o\leftarrow$ moderator verdict (100 accept, 0 violation)\\
+7: \> \textbf{if} flagged \textbf{and} $o=100$ \textbf{then} \{false positive\}\\
+8: \> \> no penalty; add frames to retraining set\\
+9: \> \textbf{if} published \textbf{and} later confirmed violation \textbf{then} \{false negative\}\\
+10:\> \> $o\leftarrow 0$; remove $x$; add frames to retraining set\\
+11:\> \textbf{if} $o=0$ \textbf{then} $V\leftarrow\min(100, V+20)$\\
+12:\> \textbf{if} $o$ known \textbf{then} update $H$ (EMA), $C$; recompute $T_u$\\
+\end{tabbing}
+\end{algofloat}
+
+\textbf{Effect of classifier errors on trust.} A false positive (flag overturned by a moderator) is recorded as a good outcome ($o=100$) and does not add to $V$, so an honest user is not penalized for the classifier's mistake. It does delay publication. A false negative is a video that was published and later confirmed as a violation through reports or audit. Its outcome becomes $o=0$ once confirmed, and the penalty is applied to the uploader at that point. In both cases the frames are added to the retraining set. Successful appeals reverse the penalty.
+
+\subsection{Secure Delivery and Integrity Verification}
+\label{sec:integrity}
+
+\textbf{1) Where hashes are computed.} A hash of the whole file breaks as soon as the platform transcodes the video, and the player never receives the original file anyway, only segments of a rendition. For this reason, integrity is defined on what is actually delivered. At ingest the platform transcodes the video once into its renditions (for example 1080p and 720p) and cuts each rendition into segments of fixed duration, as in HTTP Live Streaming \cite{rfc8216}. For segment $i$ of rendition $r$ of video $v$ it computes
+\begin{equation}
+h_i = \mathrm{SHA\text{-}256}\big(v \,\|\, r \,\|\, i \,\|\, \mathrm{seg}_i\big)
+\end{equation}
+using SHA-256 \cite{fips180}. Including $v$, $r$, and $i$ in the hash prevents segments from being reordered or replayed from another video.
+
+\textbf{2) Manifest and log.} The list $(v, r, n, h_1,\dots,h_n)$ forms the integrity manifest. Its digest is authenticated with HMAC-SHA-256 \cite{rfc2104} under a platform key and appended to a hash-chained log, $e_k=\mathrm{SHA\text{-}256}(e_{k-1}\,\|\,d_k)$, so that rewriting any past entry changes every later entry.
+
+\textbf{3) Verification during streaming.} The player, or an edge node, checks the manifest tag once and then verifies each segment against $h_i$ as it arrives and before it is decoded. A failure stops playback of that rendition, raises an alert, and places the video in quarantine. Verification therefore follows segment boundaries instead of a fixed time interval, and no segment is played before it has been checked.
+
+\textbf{4) Transcoding and format changes.} Renditions produced by the platform are registered at ingest, so each one has its own manifest and verifies correctly. Any change made after registration, whether by a CDN node, a proxy, or an attacker (re-compression, format conversion, resizing), produces a stream that does not match and is reported. This is intended: the hash shows whether the bytes are the ones the platform approved, not whether the content looks similar. Matching content that has been legitimately re-encoded outside the platform would require perceptual hashing or watermarking.
+
+\textbf{5) Watermarking (proposed).} The design embeds an invisible payload (uploader ID hash, timestamp, and the first bytes of the manifest digest) in the transform domain of the luminance channel, so that it can survive re-encoding and serve for source attribution. This part was not implemented, and no robustness result is claimed for it.
+
+\textbf{6) Other proposed protections.} The design also includes anomaly detection on encoding statistics, to catch manipulated or synthetic video, and TLS transport with CDN replication. Neither was evaluated in this work (Table~\ref{tab:scope}).
+
+\section{Experimental Results}
+
+\subsection{Dataset and Experimental Setup}
+
+\textbf{Sources and composition.} The dataset holds 5,000 images, 1,000 per class (AK-47, gun, knife, sickle, sword). The images come from publicly available weapon image collections, frames from surveillance-style footage, and augmented copies of these images. They cover different lighting, viewing angles, backgrounds, and orientations. Labels are image-level class labels taken from the source collections. Because the task is classification, no bounding boxes were used.
+
+\textbf{Splitting and possible leakage.} We split the data with stratification by class into 70\% training (3,500), 15\% validation (750), and 15\% test (750), so the test set has 150 images per class. The split was done at the image level. It was not grouped by source video or by original image, so frames from the same clip, or an image and its augmented copy, may appear in both training and test sets. This is a known leakage risk. It can make test accuracy look better than real-world performance, and we take it into account when interpreting the results below.
+
+\textbf{Environment.} NVIDIA RTX 3090 (24 GB), Intel Core i9, 32 GB RAM, Ubuntu 20.04, TensorFlow 2.8 with Keras, Python 3.9, OpenCV 4.5, and Matplotlib.
+
+\textbf{Metrics.} Accuracy, per-class precision, recall, and F1, confusion matrices, and training and validation loss curves.
+
+\subsection{VGG16 Results}
+
+VGG16 reached 100\% training accuracy by epoch 5. The training loss fell steadily from 1.61 to 0.003 (Fig.~\ref{fig:vgg16}). On the 750 held-out test images, every image was classified correctly, with a test loss of 0.005. Table~\ref{tab:cm} shows the confusion matrix and the per-class scores.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=3.0in]{fig_vgg16_curves.png}
+\caption{VGG16 training and validation accuracy and loss.}
+\label{fig:vgg16}
+\end{figure}
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{VGG16 Confusion Matrix and Per-Class Scores on the Held-Out Test Split (150 Images per Class)}
+\label{tab:cm}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{l|ccccc|ccc}
+\toprule
+\textbf{True $\backslash$ Pred.} & \textbf{AK} & \textbf{Gun} & \textbf{Knife} & \textbf{Sickle} & \textbf{Sword} & \textbf{P} & \textbf{R} & \textbf{F1} \\
+\midrule
+AK-47  & 150 & 0 & 0 & 0 & 0 & 1.00 & 1.00 & 1.00 \\
+Gun    & 0 & 150 & 0 & 0 & 0 & 1.00 & 1.00 & 1.00 \\
+Knife  & 0 & 0 & 150 & 0 & 0 & 1.00 & 1.00 & 1.00 \\
+Sickle & 0 & 0 & 0 & 150 & 0 & 1.00 & 1.00 & 1.00 \\
+Sword  & 0 & 0 & 0 & 0 & 150 & 1.00 & 1.00 & 1.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{How to read the 100\% result.} A perfect score on 750 images shows that VGG16 separates the five classes in this dataset. It does not show that the model will work equally well on uploads from other sources. Three factors may make the score optimistic: the possible leakage described above, the fact that most images show a single weapon in clear view, and the shared visual style of images from the same source collections. We did not evaluate the model on an independent dataset or on hard cases such as occlusion, low resolution, poor lighting, or cluttered scenes. Doing so is the most important next step (Section~\ref{sec:limits}). Until then, the 100\% figure should be read as performance on this split, not as a claim about field conditions.
+
+\subsection{ResNet50 Results}
+
+ResNet50 reached 100\% training accuracy by epoch 7 and a training loss near zero. On the test split, however, it reached only 24\% accuracy, with a test loss of 2.87. Validation accuracy stayed near 24\% and the validation loss fluctuated throughout training (Fig.~\ref{fig:resnet50}).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=3.0in]{fig_resnet50_curves.png}
+\caption{ResNet50 training and validation accuracy and loss, showing the gap between training and held-out performance.}
+\label{fig:resnet50}
+\end{figure}
+
+\subsection{Comparative Analysis}
+
+Table~\ref{tab:comparison} and Fig.~\ref{fig:comparison} summarize the comparison.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{VGG16 vs. ResNet50 (Identical Split, Preprocessing, Head, and Training Settings)}
+\label{tab:comparison}
+\centering
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+\textbf{Metric} & \textbf{VGG16} & \textbf{ResNet50} \\
+\midrule
+Training accuracy & 100\% & 100\% \\
+\textbf{Test accuracy} & \textbf{100\%} & \textbf{24\%} \\
+Training loss & 0.003 & 0.002 \\
+Test loss & 0.005 & 2.87 \\
+Epoch reaching 100\% train acc. & 5 & 7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=2.5in]{fig_accuracy_comparison.png}
+\caption{Test accuracy of VGG16 and ResNet50 on the held-out split.}
+\label{fig:comparison}
+\end{figure}
+
+\textbf{Was the comparison fair?} Both models used the same split, preprocessing, augmentation, frozen-base strategy, head, optimizer, learning rate, batch size, and number of epochs, so the only difference was the backbone. A shared configuration, however, is not necessarily neutral for both networks. A test accuracy of 24\% on five balanced classes is close to random guessing (20\%), while the training accuracy was 100\%. This pattern points to a failure somewhere in the pipeline rather than to ordinary overfitting, which usually lowers test accuracy but leaves it well above chance.
+
+\textbf{Ablations.} We tested the two most common causes of this pattern for a frozen ResNet50 in our released testbed, using a synthetic five-class silhouette dataset (600 images, 128$\times$128, 8 epochs, three seeds) and keeping every other setting identical. (a) \emph{Input normalization:} pixels scaled to $[0,1]$, as in our pipeline, or standardized with the ImageNet mean and standard deviation that the pretrained weights expect. (b) \emph{Batch-normalization mismatch} \cite{ioffe2015bn}: the BN layers of the frozen base either stay in inference mode, or normalize with mini-batch statistics during training while the test pass uses the stored ImageNet statistics. VGG16 has no BN layers, so (b) applies only to ResNet50. Table~\ref{tab:ablation} reports the results. These are proxy images, so the absolute values cannot be compared with the weapon results.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Ablations on the Synthetic Testbed (Test Accuracy, Mean $\pm$ Std over 3 Seeds)}
+\label{tab:ablation}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcc}
+\toprule
+\textbf{Input} & \textbf{BN in frozen base} & \textbf{VGG16} & \textbf{ResNet50} \\
+\midrule
+$[0,1]$ (paper) & inference mode & 100.0 $\pm$ 0.0\% & 100.0 $\pm$ 0.0\% \\
+ImageNet mean/std & inference mode & 98.5 $\pm$ 1.4\% & 100.0 $\pm$ 0.0\% \\
+$[0,1]$ (paper) & train/test mismatch & -- & 95.9 $\pm$ 1.4\% \\
+ImageNet mean/std & train/test mismatch & -- & 94.8 $\pm$ 2.9\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+ResNet50 stayed far above chance in every setting, with its lowest mean at 94.8\%. Neither factor, alone or combined, reproduces a collapse to 24\%. On these data, the ResNet50 result therefore cannot be explained by model capacity, by the normalization choice, or by a BN mismatch. Its exact cause in the original run remains open. It could lie in an implementation detail of that run that we can no longer reproduce, or in an interaction with the weapon images. Additional fine-tuning of ResNet50 (unfreezing its last block with a lower learning rate) may well raise its accuracy, but we could not repeat the experiment on the original data before the camera-ready deadline. For these reasons, we no longer conclude that the greater complexity of ResNet50 is the main reason for its poor result. We report the 24\% as the outcome of this particular configuration.
+
+\textbf{Implications.} (1) Transfer learning with a frozen base and a small head was enough for VGG16 on this task. (2) A single training run is not enough to rank backbones. Each one should be tested with its own recommended preprocessing, several seeds, and a sanity check against chance level. (3) VGG16 has a simple structure, but it is larger in memory than ResNet50, so model compression is advisable for edge use.
+
+\subsection{Sensitivity of the Trust Weights}
+
+We applied the decision rule of Table~\ref{tab:decision} to the 10,000-upload synthetic population of our released simulator and changed the weights in two ways. In the first, a single weight was scaled by 0.8 or 1.2, which also shifts the overall level of the score. In the second, after the change the positive weights were rescaled to sum to 0.90 again, so only their relative importance changed. Table~\ref{tab:sens} reports the share of uploads whose decision changed.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Share of Moderation Decisions That Change When Weights Are Perturbed (10,000 Simulated Uploads)}
+\label{tab:sens}
+\centering
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{\textbf{Scale only}} & \multicolumn{2}{c}{\textbf{Renormalized}} \\
+\textbf{Weight} & $\times0.8$ & $\times1.2$ & $\times0.8$ & $\times1.2$ \\
+\midrule
+$w_1$ (history)     & 42.5\% & 26.8\% & 2.4\% & 2.1\% \\
+$w_2$ (quality)     & 33.5\% & 23.2\% & 1.5\% & 1.6\% \\
+$w_3$ (feedback)    & 25.3\% & 19.1\% & 1.6\% & 1.7\% \\
+$w_4$ (consistency) & 20.0\% & 15.9\% & 2.1\% & 1.8\% \\
+$w_5$ (violations)  & 0.6\%  & 0.5\%  & --    & --    \\
+\midrule
+All, random $\pm$20\% (mean / max) & \multicolumn{2}{c}{23.6\% / 56.9\%} & \multicolumn{2}{c}{2.1\% / 4.3\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The results support three conclusions. First, the relative weights matter little: with renormalization, a $\pm$20\% change alters at most 2.4\% of decisions for a single weight, and 4.3\% in the worst of 1,000 random joint perturbations. Second, the overall scale of the score matters a great deal, because the thresholds 75 and 50 are fixed. In this population 29\% of uploads score within 2 points of a threshold, so shifting the scale moves many of them from one tier to another. The thresholds must therefore be calibrated together with the weights, for example to a target share of uploads sent to review. Third, under every setting we tried, not a single flagged upload was published automatically. This guarantee comes from the decision table, not from the weights.
+
+\subsection{System-Level Simulation}
+
+\textbf{Setup.} The system-level figures come from a scripted simulation, not from a live platform. The simulated population contains 500 synthetic user profiles, with trust components drawn from fixed distributions, and 10,000 uploads. A small share of the uploads contain weapons. Each upload receives a classifier outcome drawn at the operating point of the integrated VGG16 classifier, and is routed with Table~\ref{tab:decision}. Moderator handling times are modeled per queue.
+
+\textbf{Baseline.} The reference platform reviews every upload manually and removes harmful videos only after they are reported (report-then-review).
+
+\textbf{Metrics.} \emph{Workload reduction} is $1 - E_{\mathrm{fw}}/E_{\mathrm{base}}$, where $E$ is the total moderator review effort. \emph{Exposure-time reduction} compares the mean time during which a weapon-bearing upload is publicly visible under the framework and under the baseline. \emph{Satisfaction} is a modeled proxy computed from each simulated user's decision outcomes and waiting times. It is not a survey of human participants.
+
+\textbf{Results.} By trust tier, 7,800 uploads (78\%) came from high-trust users, 1,500 (15\%) from medium-trust users, and 700 (7\%) from low-trust users. Since flagged high-trust uploads, appeals, and low-trust uploads still reach a moderator, the reduction in effort is smaller than the share of high-trust uploads: manual review effort fell by 60\% compared with the baseline. Mean time to decision was 12~s for high-trust uploads, 45~min for medium-trust uploads, and under 1~s for automatic rejections. The exposure time of weapon-bearing uploads fell by 85\%, because they are held at upload instead of being removed after reports. At the video level, the simulation gave a false-negative rate of 0.3\% (recall 99.7\%) and a false-positive rate of 2.1\%. These are simulation outputs and differ from the image-level test results above. False positives are held for review and are not blocked, which limits their effect on users. The satisfaction proxy was 92\%. Because it is modeled, it shows only that the routing does not impose long waits on most simulated users. It does not measure how real users would perceive the system.
+
+\subsection{Integrity Verification Under Injected Tampering}
+
+We ran the integrity prototype of Section~\ref{sec:integrity} on 10,000 simulated uploads, each with 10--40 segments. One eighth of the uploads were left untouched as a control. For each of the other seven eighths, one attack was applied to the served copy. Table~\ref{tab:integrity} lists the attacks and the results.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Segment-Level Integrity Check: Detection of Injected Tampering (10,000 Simulated Uploads)}
+\label{tab:integrity}
+\centering
+\footnotesize
+\begin{tabular}{lc}
+\toprule
+\textbf{Scenario} (1,250 uploads each) & \textbf{Flagged} \\
+\midrule
+None (control; false-alarm check) & 0 / 1,250 \\
+Single bit flipped in one segment & 1,250 / 1,250 \\
+Segment replaced by one from another video & 1,250 / 1,250 \\
+Two segments swapped & 1,250 / 1,250 \\
+Segment dropped & 1,250 / 1,250 \\
+Segment inserted & 1,250 / 1,250 \\
+Segment and its manifest hash edited (no key) & 1,250 / 1,250 \\
+Unregistered re-encode of a rendition & 1,250 / 1,250 \\
+\midrule
+Rewrite of one past log entry (200 trials) & 200 / 200 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every attack was detected, and no untouched upload was flagged. The result is expected for a correct use of SHA-256, and its value is in confirming that the binding of IDs and indices, the manifest authentication, and the log chaining work as designed. Verifying one 1.5~MB segment (2~s at about 6~Mb/s) took 7.3~ms on a single CPU core, well within the time available for each segment. The prototype does not protect against an attacker who holds the platform key, or against harmful content that was approved at ingest. Those cases fall to key management and to moderation.
+
+\section{Discussion}
+
+\subsection{Architectural Insights}
+
+The difference between VGG16 (100\%) and ResNet50 (24\%) first looked like a case of a large model overfitting a small dataset. The controlled comparison and the ablations do not support that reading. A near-chance test score after perfect training points to a pipeline failure, and the two usual suspects, normalization and BN statistics, did not reproduce it. The lesson we draw is methodological: comparisons between backbones need several seeds, the preprocessing that matches each set of pretrained weights, and a check against chance level before any architectural conclusion is drawn. ``Simpler models generalize better'' cannot be concluded from this experiment.
+
+\subsection{Benefits of Combining Trust and Content}
+
+Weapon detection stops harmful video at upload rather than after people have seen it. The trust score adds context: the same flagged clip is reviewed quickly for a long-standing news channel and more carefully for a new account, but neither is published without review. Moderation outcomes feed back into the trust score, so honest users recover quickly from false alarms while repeat offenders lose trust. Moderators can then spend their time on cases that are genuinely uncertain.
+
+\subsection{Limitations}
+\label{sec:limits}
+
+\textbf{1) No independent test set.} The classifier was tested on one split of one dataset, and leakage across the split cannot be ruled out. The next step is to evaluate it on a separately collected dataset that includes occlusion, low resolution, poor lighting, and cluttered backgrounds, with the split grouped by source.
+
+\textbf{2) Simulation, not deployment.} The routing, workload, exposure, and satisfaction figures come from a simulation whose population and handling times were set by the authors. They show how the mechanism behaves, not how it would perform on a real platform, and the satisfaction figure is a proxy, not a user study.
+
+\textbf{3) Partial implementation.} Watermarking, distributed logging, anomaly detection, and community moderation are proposed but not built (Table~\ref{tab:scope}).
+
+\textbf{4) Cold start.} New accounts have no history, and starting them at 50 can be exploited by attackers who keep creating new accounts.
+
+\textbf{5) Class coverage.} Five weapon classes cannot cover improvised or disguised weapons.
+
+\textbf{6) Adversarial inputs.} Small, deliberate perturbations could fool the CNN. Adversarial training and model ensembles would reduce this risk.
+
+\textbf{7) Privacy and context.} Behavioral tracking must comply with GDPR/CCPA, and a ceremonial sword is not a threat. Metadata and human review remain necessary.
+
+\subsection{Deployment Considerations}
+
+Classifier inference can run on GPU pools with autoscaling, sampling only some frames when the load is high. High-trust uploads should be decided in under 30~s. Every decision should come with a reason (for example, ``weapon detected at 1:23''), ideally with a saliency map, and an appeal path handled by senior moderators. Missed detections and overturned flags should be collected continuously for retraining, and new models should be tested by A/B comparison before rollout.
+
+\section{Future Work}
+
+Planned work includes: evaluating the classifier on an independent dataset that includes hard conditions; adding audio and text analysis; temporal models (3D CNNs or recurrent networks) to separate demonstrations from threats; implementing and stress-testing the watermark against re-encoding; distributed or ledger-based provenance; federated training across platforms; and a real user study to replace the satisfaction proxy.
+
+\section{Conclusion}
+
+We presented a Trust-Based Video Management Framework that combines a dynamic trust score, a CNN weapon classifier, and segment-level integrity checking for SMN video. For this camera-ready version we defined the trust components, their bounds, and their updates; stated a complete decision table and algorithm for combining trust and classifier output; and separated the implemented, simulated, and proposed parts of the system. VGG16 classified all 750 held-out test images correctly, while ResNet50 reached 24\% under the same settings. Ablations ruled out input normalization and batch-normalization mismatch as sufficient explanations, so we report that figure as the outcome of one configuration. Independent validation of the 100\% result is still required. In simulation, the framework reduced manual review effort by 60\% and the exposure time of weapon-bearing uploads by 85\%, its decisions were stable under changes of the relative weights, and the integrity layer detected every injected attack without false alarms. The code for the testbed, the trust simulator, and the integrity prototype is publicly available to support reproduction.
+
+\section*{Acknowledgment}
+The authors thank \textbf{Vrushank Raj}, \textbf{Nethi}, and \textbf{Manikanta Kurva}, whose master's project inspired the initial idea of this research. The present manuscript has been substantially revised and extended beyond that project, for which the principal author served as advisor and a major contributor.
+
+\balance
+\begin{thebibliography}{00}
+\bibitem{yang2012advance} L. Yang, Z. Zhang, W. Tian, and Q. Chen, ``Advance on Trust Model and Evaluation Method in Social Networks,'' in \emph{Proc. 2012 6th Int. Conf. Genetic Evolutionary Comput. (ICGEC)}, Kitakyushu, Japan, Aug. 2012, pp. 9--14, doi: 10.1109/ICGEC.2012.41.
+
+\bibitem{gao2016popularity} L. Gao, H. Ling, X. Fan, J. Chen, Q. Yin, and L. Wang, ``A popularity-driven video discovery scheme for the centralized P2P-VoD system,'' in \emph{Proc. 2016 8th Int. Conf. Wireless Commun. Signal Process. (WCSP)}, Yangzhou, China, Oct. 2016, pp. 1--4, doi: 10.1109/WCSP.2016.7752579.
+
+\bibitem{social2015vod} ``Social VoD: A Social Feature-Based P2P System,'' \emph{IEEE Conf. Publication}, 2015. [Online]. Available: https://ieeexplore.ieee.org/document/7349612
+
+\bibitem{taleb2003neighbors} T. Taleb, N. Kato, and Y. Nemoto, ``Neighbors-buffering-based video-on-demand architecture,'' \emph{Signal Process.: Image Commun.}, vol. 18, no. 7, pp. 515--526, Aug. 2003, doi: 10.1016/S0923-5965(03)00039-0.
+
+\bibitem{noh2015toward} G. Noh, H. Oh, K. Lee, and C. Kim, ``Toward trustworthy social network services: A robust design of recommender systems,'' \emph{J. Commun. Netw.}, vol. 17, no. 2, pp. 145--156, Apr. 2015, doi: 10.1109/JCN.2015.000028.
+
+\bibitem{liang2014enabling} X. Liang, X. Lin, and X. S. Shen, ``Enabling Trustworthy Service Evaluation in Service-Oriented Mobile Social Networks,'' \emph{IEEE Trans. Parallel Distrib. Syst.}, vol. 25, no. 2, pp. 310--320, Feb. 2014, doi: 10.1109/TPDS.2013.37.
+
+\bibitem{rahman2016dynamic} M. K. Rahman and M. A. Adnan, ``Dynamic Weight on Static Trust for trustworthy social media networks,'' in \emph{Proc. 2016 14th Annu. Conf. Privacy, Security Trust (PST)}, Auckland, New Zealand, Dec. 2016, pp. 62--69, doi: 10.1109/PST.2016.7906938.
+
+\bibitem{taleb2014system} T. Taleb, ``System and method for creating multimedia content channel customized for social network,'' U.S. Patent 8 688 781 B2, Apr. 1, 2014.
+
+\bibitem{jablonski2018dynamic} F. Jablonski, L. Harga, D. Koniar, J. Volk, and Z. Loncov\'{a}, ``Dynamic object detection of the respiratory epithelium based on image analysis,'' in \emph{Proc. 2018 ELEKTRO}, Mikulov, Czech Republic, May 2018, pp. 1--5, doi: 10.1109/ELEKTRO.2018.8398335.
+
+\bibitem{bhatti2021weapon} M. T. Bhatti, M. G. Khan, M. Aslam, and M. J. Fiaz, ``Weapon Detection in Real-Time CCTV Videos Using Deep Learning,'' \emph{IEEE Access}, vol. 9, pp. 34366--34382, 2021, doi: 10.1109/ACCESS.2021.3059170.
+
+\bibitem{hall2012trustworthiness} S. Hall, W. McQuay, and K. Littlejohn, ``A trustworthiness evaluation framework for distributed networks,'' in \emph{Proc. 2012 IEEE Nat. Aerosp. Electron. Conf. (NAECON)}, Dayton, OH, USA, Jul. 2012, pp. 51--56, doi: 10.1109/NAECON.2012.6531028.
+
+\bibitem{taleb2016coping} T. Taleb, A. Ksentini, M. Chen, and R. Jantti, ``Coping With Emerging Mobile Social Media Applications Through Dynamic Service Function Chaining,'' \emph{IEEE Trans. Wireless Commun.}, vol. 15, no. 4, pp. 2859--2871, Apr. 2016, doi: 10.1109/TWC.2015.2512274.
+
+\bibitem{dubois2011predicting} T. DuBois, J. Golbeck, and A. Srinivasan, ``Predicting Trust and Distrust in Social Networks,'' in \emph{Proc. 2011 IEEE 3rd Int. Conf. Privacy, Security, Risk Trust 2011 IEEE 3rd Int. Conf. Social Comput.}, Boston, MA, USA, Oct. 2011, pp. 418--424, doi: 10.1109/PASSAT/SocialCom.2011.56.
+
+\bibitem{zhao2016user} G. Zhao, X. Qian, and X. Xie, ``User-Service Rating Prediction by Exploring Social Users' Rating Behaviors,'' \emph{IEEE Trans. Multimed.}, vol. 18, no. 3, pp. 496--506, Mar. 2016, doi: 10.1109/TMM.2016.2515362.
+
+\bibitem{tian2010social} Y. Tian, J. Srivastava, T. Huang, and N. Contractor, ``Social Multimedia Computing,'' \emph{Computer}, vol. 43, no. 8, pp. 27--36, Aug. 2010, doi: 10.1109/MC.2010.188.
+
+\bibitem{cao2012effective} L. Cao and Y. Jiang, ``An Effective Background Reconstruction Method for Video Objects Detection,'' in \emph{Proc. 2012 3rd Int. Conf. Netw. Distrib. Comput.}, Hangzhou, China, Oct. 2012, pp. 161--165, doi: 10.1109/ICNDC.2012.46.
+
+\bibitem{jia2012trust} C. Jia, L. Xie, X. Gan, W. Liu, and Z. Han, ``A Trust and Reputation Model Considering Overall Peer Consulting Distribution,'' \emph{IEEE Trans. Syst., Man, Cybern. A, Syst. Humans}, vol. 42, no. 1, pp. 164--177, Jan. 2012, doi: 10.1109/TSMCA.2011.2162497.
+
+\bibitem{lu2018adaptive} B. Lu, S. Zhu, X. Ju, and L. Chen, ``Adaptive codebook modeling based multiple objects detection,'' in \emph{Proc. 2018 Chin. Control Decision Conf. (CCDC)}, Shenyang, China, Jun. 2018, pp. 2471--2475, doi: 10.1109/CCDC.2018.8407540.
+
+\bibitem{hall2011fundamental} S. Hall and W. McQuay, ``Fundamental features of a unified trust model for distributed systems,'' in \emph{Proc. 2011 IEEE Nat. Aerosp. Electron. Conf. (NAECON)}, Dayton, OH, USA, Jul. 2011, pp. 139--145, doi: 10.1109/NAECON.2011.6183091.
+
+\bibitem{simonyan2015vgg} K. Simonyan and A. Zisserman, ``Very Deep Convolutional Networks for Large-Scale Image Recognition,'' in \emph{Proc. 3rd Int. Conf. Learn. Represent. (ICLR)}, San Diego, CA, USA, May 2015. [Online]. Available: https://arxiv.org/abs/1409.1556
+
+\bibitem{he2016resnet} K. He, X. Zhang, S. Ren, and J. Sun, ``Deep Residual Learning for Image Recognition,'' in \emph{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, Las Vegas, NV, USA, Jun. 2016, pp. 770--778, doi: 10.1109/CVPR.2016.90.
+
+\bibitem{ioffe2015bn} S. Ioffe and C. Szegedy, ``Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift,'' in \emph{Proc. 32nd Int. Conf. Mach. Learn. (ICML)}, Lille, France, Jul. 2015, pp. 448--456.
+
+\bibitem{rfc8216} R. Pantos and W. May, ``HTTP Live Streaming,'' IETF RFC 8216, Aug. 2017, doi: 10.17487/RFC8216.
+
+\bibitem{rfc2104} H. Krawczyk, M. Bellare, and R. Canetti, ``HMAC: Keyed-Hashing for Message Authentication,'' IETF RFC 2104, Feb. 1997, doi: 10.17487/RFC2104.
+
+\bibitem{fips180} National Institute of Standards and Technology, ``Secure Hash Standard (SHS),'' FIPS PUB 180-4, Aug. 2015, doi: 10.6028/NIST.FIPS.180-4.
+
+\end{thebibliography}
+
+\end{document}

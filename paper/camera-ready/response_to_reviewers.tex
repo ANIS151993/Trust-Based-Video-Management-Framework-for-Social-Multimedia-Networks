@@ -1,0 +1,51 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\setlength{\parskip}{4pt}
+\newcommand{\rc}[1]{\par\noindent\textbf{Comment:} \textit{#1}\par}
+\newcommand{\resp}{\par\noindent\textbf{Response:} }
+
+\begin{document}
+\begin{center}
+{\Large\bfseries Response to Reviewer C}\\[4pt]
+Trust-Based Video Management Framework for Multimedia Social Networks\\
+Samuel Tweneboah-Koduah, Md Anisur Rahman Chowdhury, Ramjee Prasad
+\end{center}
+
+We thank the reviewer for the careful reading and the constructive comments. All eight points have been addressed in the camera-ready version. Section and table numbers below refer to the camera-ready manuscript. New experiments were run with the open testbed released with the paper (\texttt{lab/camera\_ready/}).
+
+\section*{1. Dataset description and reproducibility}
+\rc{Clarify sources, composition, annotation, quality criteria, and whether images from the same video or source were assigned to different subsets.}
+\resp Section IV-A now describes the composition (5,000 images, 1,000 per class), the type of sources, and the image-level labels inherited from the source collections. We state explicitly that the stratified 70/15/15 split was made at the image level and was \emph{not} grouped by source video or original image. Frames from one clip, or an image and its augmented copy, may therefore occur in both training and test sets. We name this as a leakage risk that can inflate test accuracy, take it into account when interpreting the results, and list a source-grouped split as required future work (Section V-C).
+
+\section*{2. Validation of the 100\% VGG16 result}
+\rc{Evaluate on an independent dataset with challenging conditions; provide confusion matrices and class-wise results.}
+\resp Table III now gives the confusion matrix and per-class precision, recall, and F1 for the 750 test images (150 per class). A new paragraph, ``How to read the 100\% result,'' limits the claim to this split and names three reasons why it may be optimistic: possible leakage, mostly single-weapon images in clear view, and the shared visual style of the source collections. We did not have an independent dataset with occlusion, low resolution, poor lighting, or cluttered backgrounds available for the camera-ready deadline. We therefore state this openly as the first limitation (Section V-C) instead of claiming generalization. Wording such as ``exceptional generalization'' was removed throughout.
+
+\section*{3. Fairness of the VGG16 vs.\ ResNet50 comparison}
+\rc{Clarify identical splits, preprocessing, and fine-tuning; analyze whether additional fine-tuning would help ResNet50.}
+\resp Section IV-D now states that both backbones used exactly the same split, preprocessing, augmentation, frozen-base strategy, head, optimizer, learning rate, batch size, and epochs. We also point out that 24\% on five balanced classes is close to chance (20\%) despite 100\% training accuracy. This suggests a pipeline failure rather than ordinary overfitting. We ran two controlled ablations in the released testbed (three seeds each, Table V). The first varied input normalization ($[0,1]$ vs.\ ImageNet mean/std). The second varied batch-normalization behavior in the frozen base (inference mode vs.\ a train/test statistics mismatch). ResNet50 stayed far above chance in all settings (lowest mean 94.8\%), so neither factor explains the collapse. Following the reviewer's point, we therefore withdrew the claim that model complexity is the main cause. We now report the 24\% as the result of that configuration, and we name further fine-tuning of ResNet50 (unfreezing its last block) on the original data as future work.
+
+\section*{4. Trust score formulation}
+\rc{Explain how components are computed, normalized, and updated; whether the score stays in 0--100; how weights were chosen; sensitivity analysis.}
+\resp Section III-B now defines every component: $H$ as an exponential moving average of moderation outcomes ($\lambda=0.9$), $Q$ from $(1-p_{\max})$, technical quality, and metadata completeness, $F$ as a trust-weighted mean rating, $C$ from the standard deviation of the last 20 outcomes, and $V$ as a capped penalty that grows only with confirmed violations. Eq.~(1) now clips the score to $[0,100]$. We also note that the attainable maximum is 90, because the positive weights sum to 0.90. The weights were set by the authors on design grounds and were not learned; this is now stated. Section IV-E and Table VI give a sensitivity analysis on 10,000 simulated uploads. With the positive weights renormalized, $\pm$20\% changes alter at most 2.4\% of decisions for a single weight and 4.3\% in the worst of 1,000 random joint perturbations. Changing the overall scale moves many borderline uploads across the fixed thresholds, so thresholds and weights must be calibrated together. No flagged upload was ever auto-published under any setting.
+
+\section*{5. Trust, classification, and moderation decision}
+\rc{Formalize the decision procedure; explain high-trust/harmful and low-trust/benign cases; explain how false positives and negatives affect trust.}
+\resp Table II is a complete decision table (three trust tiers $\times$ flagged/not flagged), and Algorithm 1 states the full procedure, including the trust update. A flagged video from a high-trust user is held for review and never published automatically. An unflagged video from a low-trust user goes to intensive review and is not rejected. A false positive overturned by a moderator counts as a good outcome and adds no penalty. A false negative is penalized only once the violation is confirmed. Both are added to the retraining set, and successful appeals reverse penalties.
+
+\section*{6. System-level evaluation environment}
+\rc{Clarify baseline, simulation premises, metric computation, generation of the 500 users, and satisfaction assessment.}
+\resp Section IV-F now has separate Setup, Baseline, Metrics, and Results paragraphs. The baseline reviews every upload manually and removes harmful content after user reports. Workload reduction, exposure-time reduction, and satisfaction are defined explicitly. The figures are described as outputs of a scripted simulation with 500 synthetic user profiles drawn from fixed distributions. The 92\% satisfaction figure is now labeled as a \emph{modeled proxy}, not a survey of human participants, and its limited meaning is stated. Simulation-only evidence is listed as a limitation.
+
+\section*{7. Secure delivery and integrity verification}
+\rc{Explain segment-level hashing during streaming, handling of transcoding and format conversion, watermarking details, and the threat scenarios behind ``zero integrity violations.''}
+\resp Section III-E was rewritten. Hashes are computed per segment of each registered rendition, $h_i=\mathrm{SHA\text{-}256}(v\|r\|i\|\mathrm{seg}_i)$. The manifest is HMAC-authenticated and chained in an append-only log, and the player verifies each segment before decoding it. Platform transcodes are registered at ingest. Any later re-encoding or format change is reported as a mismatch by design, and robustness to external re-encoding is assigned to the (proposed) watermark. The vague ``zero violations'' statement was replaced by an injected-tampering experiment (Section IV-G, Table VII): seven attack types plus a control over 10,000 uploads. All attacks were detected, no false alarms occurred, all 200 log rewrites were caught, and a 1.5~MB segment check took 7.3~ms on one CPU core. The watermarking scheme is described as a design proposal and no result is claimed for it.
+
+\section*{8. Implemented vs.\ proposed components}
+\rc{Distinguish the implemented prototype, simulated components, and architectural recommendations.}
+\resp The new Table I lists every component with its status: implemented and tested (classifier), implemented in simulation (trust, decision table, updates), prototype (segment hashing, manifest, log), and design proposal only (watermarking, distributed log storage, anomaly detection, community voting). TLS and CDN are standard components that were assumed. The abstract, contributions, and conclusion now use the same distinction.
+
+\end{document}

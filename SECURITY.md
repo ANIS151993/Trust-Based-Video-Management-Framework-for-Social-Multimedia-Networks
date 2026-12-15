@@ -20,10 +20,16 @@ placeholder imagery only and contains no real weapon photography — see
 
 ## Document access policy
 
-The compiled paper (PDF) and the complete LaTeX project are distributed as password-protected
-ZIP archives (see the [`#paper`](https://anis151993.github.io/Trust-Based-Video-Management-Framework-for-Social-Multimedia-Networks/#paper)
+**Camera-ready version (public).** The accepted camera-ready paper and its complete LaTeX project
+are published openly, without a gate, at
+`docs/assets/papers/Trust-Based-VMF-Camera-Ready-LaTeX.zip` and
+`docs/assets/papers/Trust-Based-VMF-Camera-Ready.pdf` (linked from the site's `#paper` section),
+and are also browsable in `paper/camera-ready/`.
+
+**Earlier review-stage archives (gated).** The earlier compiled paper (PDF) and LaTeX project remain
+distributed as password-protected ZIP archives (see the [`#paper`](https://anis151993.github.io/Trust-Based-Video-Management-Framework-for-Social-Multimedia-Networks/#paper)
 section of the project site). Both must be requested and unlocked through the site's secure
-download gate — no direct, ungated download link to either archive is published anywhere on
+download gate — no direct, ungated download link to either of those two archives is published anywhere on
 the site.
 
 This is a lightweight access-friction measure, **not** a confidentiality guarantee — standard
