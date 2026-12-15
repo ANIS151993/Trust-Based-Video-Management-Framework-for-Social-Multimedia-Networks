@@ -161,6 +161,7 @@ Or run it with zero setup: **[Open `Trust_Based_Lab.ipynb` in Colab](lab/Trust_B
 Samuel Tweneboah-Koduah¹\*, Md Anisur Rahman Chowdhury², Ramjee Prasad³ — IEEE conference format.
 
 - ⬇️ **[Camera-ready LaTeX project (.zip)](https://anis151993.github.io/Trust-Based-Video-Management-Framework-for-Social-Multimedia-Networks/assets/papers/Trust-Based-VMF-Camera-Ready-LaTeX.zip)** — main.tex, IEEEtran.cls, figures, compiled PDF, response to reviewers
+- 🗂️ **[Source data (.zip)](https://anis151993.github.io/Trust-Based-Video-Management-Framework-for-Social-Multimedia-Networks/assets/papers/Trust-Based-VMF-Source-Data.zip)** — one CSV per paper table, raw results, the 10,000-upload simulation, testbed images, and code (built by `lab/camera_ready/export_source_data.py`)
 - 📖 [Camera-ready source](paper/camera-ready/main.tex) · 📕 [Camera-ready PDF](paper/camera-ready/main.pdf)
 - 🧪 Experiments added for the camera-ready: [`lab/camera_ready/`](lab/camera_ready/) (trust-weight sensitivity, segment-integrity tamper tests, ResNet50 normalization/BN ablations)
 - 🗂️ Earlier review-stage draft: [LaTeX](paper/main.tex) · [PDF](paper/main.pdf)
